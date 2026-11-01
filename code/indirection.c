@@ -1,0 +1,429 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <assert.h>
+#include <math.h>
+
+#include "key.h"
+#include "alloc.h"
+#include "pool.h"
+#include "indirection.h"
+
+/* Default values of the parameters, computed by indirectionConsts.bc.
+   They can be overridden at compile time, or at run time by assigning to
+   indThreshold and indAlpha before the first operation. */
+#ifndef _THRESHOLD
+#include "indConstants.h"
+#endif
+
+#ifndef _BLIM_MAX
+#define _BLIM_MAX 256 /* Maximum branch length supported */
+#endif
+
+uint32_t indThreshold = _THRESHOLD;
+double indAlpha = _ALPHA;
+
+/* The balance test uses alpha in fixed point, so that it gives the same
+   result on every platform (x87 extended precision changes the result of
+   the floating point test when alpha*n is an integer). */
+#define ALPHA_SHIFT 20
+static uint64_t alphaFix;
+
+/* True when a child of size c is too light for a parent of size n */
+static inline bool tooLight(uint32_t c, uint32_t n)
+{
+  return ((uint64_t)c << ALPHA_SHIFT) < alphaFix * n;
+}
+
+/* ind_struct : 1 */
+typedef struct node *node;
+struct subTree
+{
+  uint32_t n; /* size of sub-tree or array */
+  node p; /* pointer */
+};
+
+struct node
+{
+  struct key f; /* Element */
+  struct subTree smaller;
+  struct subTree larger;
+};
+/* ind_struct : 0 */
+
+/* Branch_Global : 1 */
+subTree B[_BLIM_MAX]; /* Store branch pointers */
+uint32_t top; /* B[top] is the last node in the branch */
+/* Branch_Global : 0 */
+
+/* SandIsArray : 1 */
+static struct pool nodePool; /* All the struct node live here */
+
+void initializePool(uint32_t n)
+{
+  /* Every array that is a child of a node has at least alpha*t elements,
+     hence there are at most n/floor(alpha*t) nodes. The pool only reserves
+     address space, pages are committed when nodes are used. */
+  /* A perfectly balanced node of size t must satisfy the balance
+     condition, i.e., ceil(t/2) - 1 >= alpha t, which follows from
+     t >= 2/(1 - 2 alpha). */
+  assert(0 < indAlpha && indAlpha < 0.5 && "alpha must be in (0, 1/2)");
+  assert((double)indThreshold >= 2.0/(1.0 - 2.0*indAlpha) - 1e-9 && "t too small for alpha");
+  alphaFix = (uint64_t)floor(indAlpha * (double)(1u << ALPHA_SHIFT));
+  uint64_t a = (uint64_t)floor(indAlpha * indThreshold);
+  if(0 == a) a = 1;
+  poolInit(&nodePool, sizeof(struct node), (size_t)(n/a + 16));
+}
+
+static bool isArray(subTree t)
+{
+  return !poolContains(&nodePool, t->p);
+}
+/* SandIsArray : 0 */
+
+void freePool(void)
+{
+  poolFree(&nodePool);
+}
+
+size_t indPoolBytes(void)
+{
+  return poolBytes(&nodePool);
+}
+
+subTree subTreeAlloc(void)
+{
+  subTree t = xmalloc(sizeof(struct subTree));
+  t->n = 0;
+  t->p = NULL;
+  return t;
+}
+
+static void freeR(subTree t)
+{
+  if(NULL != t->p){
+    if(!isArray(t)){
+      freeR(&t->p->smaller);
+      freeR(&t->p->larger);
+      poolPut(&nodePool, t->p); /* Return struct node to the pool */
+    } else /* Freeing array */
+      xfree(t->p);
+
+    t->p = NULL;
+  }
+}
+
+void subTreeFree(subTree t)
+{
+  freeR(t);
+  xfree(t);
+}
+
+static void printStruct(subTree t)
+{
+  if(NULL != t->p){
+    if(isArray(t)){
+      printf("| (%u) ", t->n);
+      for(uint32_t i = 0; i < t->n; i++){
+        keyPrint(stdout, &((array)t->p)[i]);
+        putchar(' ');
+      }
+      printf("| ");
+    } else {
+      printf("[ ");
+      printStruct(&t->p->smaller);
+      printf("<(%u) ", t->n);
+      keyPrint(stdout, &t->p->f);
+      printf(" > ");
+      printStruct(&t->p->larger);
+      printf("] ");
+    }
+  }
+}
+
+void cliPrintStruct(subTree t)
+{
+  printStruct(t);
+  putchar('\n');
+}
+
+/* --- TikZ output, used to generate the figures of the paper --- */
+
+static double tikzW = 0.62; /* width of an array cell */
+static double tikzH = 1.15; /* vertical distance between levels */
+
+/* First pass: draws nodes and arrays, returns the x coordinate of the
+   anchor of t (node centre or array centre). */
+static double tikzR(FILE *out, subTree t, int depth, double *x)
+{
+  double y = -depth * tikzH;
+  if(isArray(t)){
+    double x0 = *x;
+    for(uint32_t i = 0; i < t->n; i++){
+      fprintf(out, "  \\node[cell] at (%.2f,%.2f) {", x0 + (i+0.5)*tikzW, y);
+      keyTikz(out, &((array)t->p)[i]);
+      fprintf(out, "};\n");
+    }
+    *x += t->n * tikzW + 0.25*tikzW;
+    return x0 + t->n*tikzW/2;
+  }
+  double xl = tikzR(out, &t->p->smaller, depth+1, x);
+  double xc = *x + 0.4*tikzW;
+  *x += 0.8*tikzW + 0.25*tikzW;
+  double xr = tikzR(out, &t->p->larger, depth+1, x);
+  fprintf(out, "  \\node[tnode] (n%.0f%d) at (%.2f,%.2f) {", 100*xc, depth, xc, y);
+  keyTikz(out, &t->p->f);
+  fprintf(out, "};\n");
+  fprintf(out, "  \\draw (n%.0f%d) -- (%.2f,%.2f);\n", 100*xc, depth, xl, y - tikzH + 0.25);
+  fprintf(out, "  \\draw (n%.0f%d) -- (%.2f,%.2f);\n", 100*xc, depth, xr, y - tikzH + 0.25);
+  return xc;
+}
+
+void generateTikz(FILE *out, subTree t)
+{
+  double x = 0;
+  fprintf(out, "%% Generated by indirection.c, do not edit\n");
+  fprintf(out, "\\begin{tikzpicture}[cell/.style={draw, minimum width=%.2fcm, minimum height=0.5cm, inner sep=0pt, font=\\scriptsize},\n"
+          "  tnode/.style={draw, circle, inner sep=1pt, minimum size=0.6cm, font=\\scriptsize}]\n", tikzW);
+  if(NULL != t->p) tikzR(out, t, 0, &x);
+  fprintf(out, "\\end{tikzpicture}\n");
+}
+
+/* find_fun : 1 */
+static key coreFindF(key f, subTree t)
+{
+  B[top] = t;
+  if(0 == t->n) return NULL;
+
+  while(!isArray(B[top])){
+    int c = Ecmp(&(B[top]->p->f), f);
+    if(0 == c) return &(B[top]->p->f);
+
+    assert(top+1 < _BLIM_MAX && "Branch overflow.");
+    B[top+1] = (0 < c) ? &(B[top]->p->smaller) : &(B[top]->p->larger);
+    top++;
+  }
+
+  array A = (array) B[top]->p;
+  uint32_t p = binarySearch(f, A, B[top]->n);
+
+  if(p < B[top]->n && Equal(&A[p], f)) return &A[p];
+
+  return NULL;
+}
+
+key findF(key f, subTree t)
+{
+  top = 0;
+  return coreFindF(f, t);
+}
+/* find_fun : 0 */
+
+static void inorder(subTree t, array A)
+{
+  if(isArray(t))
+    memcpy(A, t->p, t->n*sizeof(struct key));
+  else {
+    inorder(&t->p->smaller, A);
+    A += t->p->smaller.n;
+    A[0] = t->p->f;
+    inorder(&t->p->larger, &A[1]);
+  }
+}
+
+static node build(array A, uint32_t n)
+{
+  node u = NULL;
+  if(n < indThreshold){
+    if(0 < n){
+      u = xmalloc(n*sizeof(struct key));
+      memcpy(u, A, n*sizeof(struct key));
+    }
+  } else {
+    u = poolGet(&nodePool);
+
+    u->f = A[n/2];
+    u->smaller.n = n/2;
+    u->smaller.p = build(A, u->smaller.n);
+    u->larger.n = n - u->smaller.n - 1;
+    u->larger.p = build(&A[u->smaller.n+1], u->larger.n);
+  }
+
+  return u;
+}
+
+/* rebuild_fun : 1 */
+static void rebuild(subTree t)
+{
+  array A = xmalloc(t->n*sizeof(struct key));
+  inorder(t, A);
+  freeR(t);
+  t->p = build(A, t->n);
+  xfree(A);
+}
+/* rebuild_fun : 0 */
+
+static node insert2A(key f, array A, uint32_t n)
+{
+  A = xrealloc(A, (n+1)*sizeof(struct key));
+  uint32_t i = n;
+  while(0 < i && 0 < Ecmp(&A[i-1], f)){
+    A[i] = A[i-1];
+    i--;
+  }
+  A[i] = *f;
+
+  if(indThreshold <= n+1){
+    array t = A;
+    A = (array)build(A, n+1);
+    xfree(t);
+  }
+
+  return (node)A;
+}
+
+/* rebuildCheck_fun : 1 */
+/* Returns the smallest i < top such that the sub-tree B[i] must be
+   rebuilt, i.e., it is too small to be a node or one of its children is
+   too light. Returns top if no rebuild is necessary. */
+static uint32_t rebuildCheck(void)
+{
+  uint32_t i = 0;
+  while(i < top){
+    if(B[i]->n < indThreshold) return i;
+    if(tooLight(B[i]->p->smaller.n, B[i]->n)) return i;
+    if(tooLight(B[i]->p->larger.n,  B[i]->n)) return i;
+    i++;
+  }
+
+  return i;
+}
+/* rebuildCheck_fun : 0 */
+
+/* insert_fun : 1 */
+void insertF(key f, subTree t)
+{
+  if(NULL != findF(f, t)) return; /* Element already exists */
+
+  B[top]->p = (node)insert2A(f, (array)B[top]->p, B[top]->n);
+
+  uint32_t i = 0;
+  while(i <= top){
+    B[i]->n++;
+    i++;
+  }
+
+  i = rebuildCheck();
+  if(i < top) rebuild(B[i]);
+}
+/* insert_fun : 0 */
+
+static node deleteOnA(key f, array A, uint32_t n)
+{
+  if(1 == n){
+    xfree(A);
+    return NULL;
+  }
+
+  if(!Equal(&A[n-1], f)){
+    uint32_t i = binarySearch(f, A, n);
+    while(i+1 < n){
+      A[i] = A[i+1];
+      i++;
+    }
+  }
+
+  return xrealloc(A, (n-1)*sizeof(struct key));
+}
+
+/* delete_fun : 1 */
+void deleteF(key f, subTree t)
+{
+  if(NULL == findF(f, t)) return; /* Element does not exist */
+
+  if(!isArray(B[top])){ /* Element is in node */
+    uint32_t prevTop = top;
+    top++;
+    assert(top < _BLIM_MAX && "Branch overflow.");
+    coreFindF(f, &B[top-1]->p->smaller); /* Find predecessor */
+    B[prevTop]->p->f = ((array)B[top]->p)[B[top]->n-1];
+    f = &(B[prevTop]->p->f);
+  }
+
+  B[top]->p = (node)deleteOnA(f, (array)B[top]->p, B[top]->n);
+
+  uint32_t i = 0;
+  while(i <= top){
+    B[i]->n--;
+    i++;
+  }
+
+  i = rebuildCheck();
+  if(i < top) rebuild(B[i]);
+}
+/* delete_fun : 0 */
+
+static void statsR(subTree t, struct indStats *s, uint64_t depth)
+{
+  if(s->height < depth) s->height = depth;
+  if(NULL == t->p) return;
+  if(isArray(t)){
+    s->arrays++;
+    s->keyBytes += t->n * sizeof(struct key);
+  } else {
+    s->nodes++;
+    s->keyBytes += sizeof(struct key);
+    s->ptrBytes += sizeof(struct node) - sizeof(struct key);
+    statsR(&t->p->smaller, s, depth+1);
+    statsR(&t->p->larger, s, depth+1);
+  }
+}
+
+void indirectionStats(subTree t, struct indStats *s)
+{
+  memset(s, 0, sizeof(*s));
+  statsR(t, s, 0);
+}
+
+/* Returns the size of t, checking order, sizes and balance */
+static uint32_t checkR(subTree t, key lo, key hi, bool isRoot)
+{
+  if(NULL == t->p){
+    assert(0 == t->n && "Empty pointer with elements");
+    return 0;
+  }
+  if(isArray(t)){
+    array A = (array)t->p;
+    assert(0 < t->n && "Allocated empty array");
+    assert((isRoot || t->n < indThreshold) && "Array too large");
+    for(uint32_t i = 0; i < t->n; i++){
+      assert(keyValid(&A[i]));
+      if(0 < i) assert(Ecmp(&A[i-1], &A[i]) < 0 && "Array out of order");
+      if(NULL != lo) assert(Ecmp(lo, &A[i]) < 0 && "Order violated");
+      if(NULL != hi) assert(Ecmp(&A[i], hi) < 0 && "Order violated");
+    }
+    return t->n;
+  }
+  node u = t->p;
+  assert(t->n >= indThreshold && "Node too small");
+  if(NULL != lo) assert(Ecmp(lo, &u->f) < 0);
+  if(NULL != hi) assert(Ecmp(&u->f, hi) < 0);
+  uint32_t a = checkR(&u->smaller, lo, &u->f, false);
+  uint32_t b = checkR(&u->larger, &u->f, hi, false);
+  assert(a == u->smaller.n && b == u->larger.n && "Wrong sizes");
+  assert(a + b + 1 == t->n && "Wrong sizes");
+  assert(!tooLight(a, t->n) && "Unbalanced");
+  assert(!tooLight(b, t->n) && "Unbalanced");
+  return t->n;
+}
+
+uint32_t indirectionCheck(subTree t)
+{
+  if(0 == t->n){
+    assert(NULL == t->p);
+    return 0;
+  }
+  return checkR(t, NULL, NULL, true);
+}

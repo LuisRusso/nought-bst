@@ -1,0 +1,2 @@
+6a65632e1a6aeb4277769ae7cc38c076fb1a5146 Fri Oct 30 06:17:00 2026 +1100
+Local change: the include of <sys/cdefs.h> is commented out (not available on Linux/musl).

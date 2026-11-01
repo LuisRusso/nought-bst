@@ -1,0 +1,116 @@
+#!/usr/bin/bc -l
+scale = 10
+
+define ceil(x) {
+    auto old_scale, integer_part, remainder
+
+    # Save the current scale and set scale to 0 for integer operations
+    old_scale = scale
+    scale = 0
+
+    # Separate the integer part
+    integer_part = x / 1
+
+    # Restore scale to check for a remainder
+    scale = old_scale
+    remainder = x - integer_part
+
+    # If there is a remainder, adjust the integer part upwards
+    if (remainder > 0) {
+        return (integer_part + 1)
+    }
+
+    # Negative numbers with a remainder naturally truncate "up" toward zero,
+    # which is already the mathematical ceiling (e.g., ceil(-2.3) is -2)
+    return (integer_part)
+}
+
+define floor(x) {
+    auto old_scale, integer_part
+
+    # Save the current scale
+    old_scale = scale
+
+    # Set scale to 0 to get the truncated integer part
+    scale = 0
+    integer_part = x / 1
+
+    # Restore the original scale for comparison
+    scale = old_scale
+
+    # If x is already an integer, return it
+    if (integer_part == x) {
+        return (integer_part)
+    }
+
+    # If x is negative and has a fractional part, round down
+    if (x < 0) {
+        return (integer_part - 1)
+    }
+
+    # If x is positive and has a fractional part, truncation is the floor
+    return (integer_part)
+}
+
+define f(alpha, n, t)
+{
+    fv = 0
+    fv -= alpha*l(alpha)
+    fv -= (1-alpha)*l(1-alpha)
+    # fv = -l(1-alpha)
+    fv = l(2*n/t)/fv
+    fv = 1*fv   # Calibrate ratio here.
+    fv -= t
+    return fv
+}
+
+define bisection(alpha, n, t)
+{
+    tolerance = 0.000001
+    low = 0.05
+    high = 0.40
+
+    while((high-low) > tolerance){
+        mid = (low+high)/2
+
+        if(f(low, n, t)*f(mid, n, t) < 0){
+            high = mid
+        } else {
+            low = mid
+        }
+        # print "low ", low, " high ", high, " \n"
+    }
+
+    return low
+}
+
+print "/***\n"
+print "Defined constants:\n"
+
+b = 6 # Desired number of bits per pointer
+print "b = ", b, " bits per pointer\n"
+
+p = (32+32) # Number of bits in a "pointer"
+print "p = ", p, " bits in a 'pointer'\n"
+
+n = floor(2^32/16) # Number of elements
+print "n = ", n, "\n"
+
+print "Calculated values:\n"
+
+t = ceil(4*p/b)-2
+print "t = ", t, " threshold\n"
+
+# alpha = (1 - (l(n)/(l(2)*3*t)))/2
+alpha = bisection(alpha, n, t)
+print "alpha = ", alpha, " f(alpha, n, t) = ", f(alpha, n, t), "\n"
+
+h = ceil(-l(n)/l(1-alpha)) # Tree height
+print "h = ", h, "\n"
+print "***/\n"
+
+print "#define _ALPHA ", alpha, "\n"
+print "#define _THRESHOLD ", t, "\n"
+print "#define _BLIM ", h, "\n"
+
+quit
