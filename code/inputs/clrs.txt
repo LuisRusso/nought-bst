@@ -23,11 +23,11 @@ I 5/17
 I 8/3
 I 2/1
 I 16/11
-F ../paper/figures/BeforeInsert.tex
+F ../overleaf/figures/BeforeInsert.tex
 S
 U
 I 10/11
-F ../paper/figures/AfterInsert.tex
+F ../overleaf/figures/AfterInsert.tex
 S
 U
 D 7/26
@@ -41,11 +41,11 @@ D 20/17
 D 17/13
 D 25/17
 D 15/8
-F ../paper/figures/BeforeBigDelete.tex
+F ../overleaf/figures/BeforeBigDelete.tex
 S
 U
 D 10/11
-F ../paper/figures/AfterBigDelete.tex
+F ../overleaf/figures/AfterBigDelete.tex
 S
 U
 # Partial purge example
@@ -78,11 +78,11 @@ D 3/4
 D 2/3
 D 25/17
 D 13/4
-F ../paper/figures/BeforeSmallDelete.tex
+F ../overleaf/figures/BeforeSmallDelete.tex
 S
 U
 D 10/11
-F ../paper/figures/AfterSmallDelete.tex
+F ../overleaf/figures/AfterSmallDelete.tex
 S
 U
 C

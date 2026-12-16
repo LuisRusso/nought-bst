@@ -3,7 +3,7 @@
 
 Usage: python3 analyze.py [results_dir] [output_dir]
 Writes whitespace separated .dat files (for pgfplots) and .tex table
-fragments to output_dir (default ../paper/data).
+fragments to output_dir (default ../overleaf/data).
 """
 import os
 import sys
@@ -11,7 +11,7 @@ import pandas as pd
 import numpy as np
 
 RES = sys.argv[1] if len(sys.argv) > 1 else 'results'
-OUT = sys.argv[2] if len(sys.argv) > 2 else '../paper/data'
+OUT = sys.argv[2] if len(sys.argv) > 2 else '../overleaf/data'
 os.makedirs(OUT, exist_ok=True)
 
 KEYSIZE = {'fraction': 8, 'u32': 4, 'u64': 8}

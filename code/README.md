@@ -3,6 +3,24 @@
 Implementations, tests and benchmarks of the paper *Nought Binary Search
 Tree*.
 
+Archived in Zenodo: https://doi.org/10.5281/zenodo.25280701 (MIT
+license, see `LICENSE`; the files in `third_party/` keep their own
+licenses).
+
+## Layout
+
+The LaTeX source of the paper is kept in a separate (Overleaf) git
+repository, which is expected in the directory `overleaf/` of this
+repository and is ignored by it:
+
+    git clone git@github.com:LuisRusso/nought-bst.git
+    cd nought-bst
+    git clone <Overleaf project git URL> overleaf
+
+`make figures` and `analyze.py` write the figures and the tables of
+the paper into `overleaf/figures` and `overleaf/data`. The raw
+results of the experiments are in `code/results`.
+
 ## Structures
 
 | File | Structure |
@@ -31,7 +49,7 @@ The key type is chosen at compile time: `-DKEY_FRACTION` (default),
     make valgrind      # the tests under valgrind memcheck
     make bits32        # 32-bit programs in bin32/ (needs gcc -m32 / gcc-multilib)
     make test32
-    make figures       # TikZ figures of the paper, written to ../figures
+    make figures       # TikZ figures of the paper, written to ../overleaf/figures
 
 `bits32` uses `CC32 = gcc -m32` by default. The results in the paper were
 obtained on a machine without 32-bit libraries, with `CC32` set to a
@@ -41,7 +59,7 @@ wrapper that links statically against musl libc (see the paper).
 
     ./run_experiments.sh                 # everything (a few hours)
     ./run_experiments.sh scaling cache   # selected experiments
-    python3 analyze.py results ../paper/data
+    python3 analyze.py results ../overleaf/data
 
 Environment variables: `REPS` (repetitions, default 3), `NMAXLOG`
 (largest n is 2^NMAXLOG, default 24), `BIN`, `BIN32`, `BIN64M`.

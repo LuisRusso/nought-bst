@@ -6,7 +6,7 @@
 #   make valgrind   runs the tests under valgrind (memcheck)
 #   make bits32     builds the 32-bit versions (needs gcc -m32 support, or
 #                   set CC32 to a 32-bit C compiler)
-#   make figures    regenerates the TikZ figures of the paper (../paper/figures)
+#   make figures    regenerates the TikZ figures of the paper (../overleaf/figures)
 #   make clean
 #
 # Programs are written to bin64/ and bin32/, named PROGRAM-STRUCT-KEY:
@@ -102,9 +102,9 @@ test32: $(filter bin32/difftest-%,$(PROGS32))
 valgrind: $(filter bin64/difftest-%,$(PROGS64))
 	VALGRIND=1 ./run_tests.sh bin64
 
-# Figures of the paper (TikZ), written to ../paper/figures
+# Figures of the paper (TikZ), written to ../overleaf/figures
 figures: clrs indirection
-	mkdir -p ../paper/figures
+	mkdir -p ../overleaf/figures
 	./indirection t=4 alpha=0.25 < inputs/indirection.txt
 	./clrs < inputs/clrs.txt
 

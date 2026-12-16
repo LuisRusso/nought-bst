@@ -16,7 +16,7 @@ I 13/4
 I 28/9
 I 6/1
 P
-F ../paper/figures/Indirection.tex
+F ../overleaf/figures/Indirection.tex
 S
 U
 C
