@@ -1,0 +1,20 @@
+{
+  "title": "Nought Binary Search Tree: implementations, tests and benchmarks",
+  "upload_type": "software",
+  "description": "C implementations of the indirection tree, the nought binary search tree (the logarithmic method on sorted arrays with three sentinel deletions) and its hybrid with a splay tree, together with randomized differential tests, benchmark programs, raw experimental results and the scripts that produce the tables and figures of the article Nought Binary Search Tree.",
+  "creators": [
+    {
+      "name": "Russo, Luís M. S.",
+      "affiliation": "INESC-ID, Instituto Superior Técnico, Universidade de Lisboa",
+      "orcid": "0000-0002-1966-1808"
+    }
+  ],
+  "license": "MIT",
+  "keywords": [
+    "binary search trees",
+    "space efficient data structures",
+    "logarithmic method",
+    "amortized analysis",
+    "algorithm engineering"
+  ]
+}
